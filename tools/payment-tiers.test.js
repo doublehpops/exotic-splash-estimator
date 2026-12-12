@@ -44,6 +44,18 @@ check('option 1 is bank transfer 50/50 and option 2 is 50/25/25',()=>{
   assert.strictEqual(opt2.selected.payments.reduce((s,p)=>s+p.amount,0),2000);
 });
 
+check('tax-inclusive payment splits round to cents and reconcile the residual cent',()=>{
+  const j=floor(100,'flake','opt2');
+  j.tax=8.875;
+  const x=quote(j);
+  assert.strictEqual(x.subtotal,2000);
+  assert.strictEqual(x.salesTax,177.5);
+  assert.strictEqual(x.total,2177.5);
+  assert.deepStrictEqual(x.selected.payments.map(p=>p.amount),[1088.75,544.38,544.37]);
+  assert.strictEqual(x.selected.payments.reduce((sum,p)=>sum+p.amount,0),x.total);
+  assert.strictEqual(x.selected.paymentsReconcile,true);
+});
+
 check('regular keeps job terms and does not add a 40 percent discount',()=>{
   const x=quote(floor(100,'solid','regular'));
   assert.strictEqual(x.selected.payments.length,0);
