@@ -1,0 +1,124 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exotic Splash | Accounts</title>
+<style>body{background:#09202b;color:#eef9fc;font:16px/1.5 system-ui;margin:5vh auto;padding:0 16px;max-width:620px}a,small{color:#77e5cf}article,form{padding:22px;background:#123443;border-radius:16px;margin:16px 0}input,button,select{padding:12px;border:0;border-radius:8px;font:inherit;margin:6px 0 14px;max-width:100%;box-sizing:border-box}input:not([type=checkbox]),select{width:100%}button{background:#7ce9c7;font-weight:bold;cursor:pointer;margin-right:8px}button+button{background:#e1ecf0}label{display:block}#msg{color:#ffdc98}article{white-space:pre-line;overflow-wrap:anywhere}</style>
+<small>EXOTIC SPLASH EPOXY</small><h1>Account access</h1>
+<a href="./">Staff sign-in & estimator</a> <button id="out" hidden>Sign out</button>
+<p role="status" id="msg"></p><main>Loading…</main>
+<script src="public-config.js"></script><script src="vendor/supabase-js-2.119.0.umd.js"></script>
+<script>
+const cfg=window.ES_PUBLIC_CONFIG, db=supabase.createClient(cfg.supabaseUrl,cfg.supabaseAnonKey)
+const main=document.querySelector('main'), msg=document.querySelector('#msg'), out=document.querySelector('#out')
+async function run(fn){
+ msg.textContent=''
+ document.querySelectorAll('button').forEach(b=>b.disabled=true)
+ try{await fn()}catch(e){msg.textContent=e.message}
+ finally{document.querySelectorAll('button').forEach(b=>b.disabled=false)}
+}
+async function rpc(op,form={},target=null){
+ const {data,error}=await db.rpc('registration_portal',{op,form,target})
+ if(error)throw error
+ return data
+}
+function card(s){let el=document.createElement('article');el.textContent=s;main.append(el);return el}
+function field(name,label,type='text',attrs='required'){return '<label>'+label+'<input maxlength="120" name="'+name+'" type="'+type+'" '+attrs+'></label>'}
+function showForm(html,fn){
+ main.innerHTML='<form>'+html+'</form>'
+ main.firstChild.onsubmit=e=>{e.preventDefault();const data=Object.fromEntries(new FormData(e.target));run(()=>fn(data,e.submitter.value))}
+}
+out.onclick=()=>run(async()=>{await db.auth.signOut();location.replace(location.pathname)})
+function button(el,title,fn){
+ const b=document.createElement('button'); b.textContent=title;b.type='button'
+ b.onclick=()=>run(fn);el.append(b)
+}
+function editor(label,fields,fn){
+ const f=document.createElement('form');f.innerHTML=fields+'<button>'+label+'</button>'
+ f.onsubmit=e=>{e.preventDefault();const values=Object.fromEntries(new FormData(f));run(()=>fn(values))}
+ main.append(f)
+}
+async function administration(){
+ card('Primary administrator · Platform access')
+ for(const a of await rpc('admins')){
+ const el=card(a.email+(a.primary?' · Primary':'')+'\n')
+ if(!a.primary)for(const [op,label] of [['remove_admin','Remove admin'],['transfer','Transfer primary role']])
+ button(el,label,async()=>{
+ if(confirm(label+' — '+a.email+'? '+(op==='transfer'?'You will remain an admin but lose control over administrator changes.':''))){
+ await rpc(op,{},a.id);await render()
+ }
+ })
+ }
+ editor('Add platform admin',field('email','Verified account email','email'),async d=>{
+ if(confirm('Give '+d.email+' access to all companies and registration decisions?')){
+ await rpc('grant_admin',d);await render()
+ }
+ })
+}
+async function workspace(org_id){
+ async function call(op,payload={}){
+ const {data,error}=await db.rpc('company_workspace',{op,org_id,payload})
+ if(error)throw error
+ return data
+ }
+ const s=await call('view')
+ async function change(op,d){await call(op,d);await workspace(org_id)}
+ main.textContent=''
+ if(s.role==='admin')button(main,'All companies',render)
+ card(s.company+' · '+s.role+'\n'+(s.rate?'$'+s.rate+' per sq ft':'Pricing not configured'))
+ const number=(key,title)=>field(key,title,'number','required min=".01" step=".01"')
+ if(['admin','owner'].includes(s.role))editor('Update rate',number('rate','New price per sq ft ($)'),d=>change('rate',d))
+ if(s.rate)editor('Save estimate',field('customer','Client name')+field('contact','Phone or email')+number('sqft','Square feet')+field('discount','Request discount (%)','number','min="0" max="100" step=".01" value="0"'),d=>change('estimate',d))
+ if(s.staff){
+ editor('Add employee',field('email','Approved staff email','email'),d=>change('add',d))
+ for(const a of s.staff){
+ const el=card(a.email+' · '+a.role+(a.enabled?'':' · Disabled')+'\n')
+ if(a.role==='owner'||(s.role==='manager'&&a.role!=='employee'))continue
+ const options=s.role==='manager'?['employee','disabled']:['employee','manager','disabled']
+ for(const role of options)if(role!==(a.enabled?a.role:'disabled'))button(el,role,async()=>{
+ if(confirm('Set '+a.email+' to '+role+'?'))await change('staff',{id:a.id,role})
+ })
+ }
+ }
+ card((s.staff?'Company clients':'My clients')+' · '+s.jobs.length+' estimates')
+ for(const j of s.jobs){
+ const el=card([j.customer,j.contact,j.sqft+' sq ft × $'+j.rate,'Total $'+Number(j.total).toFixed(2),j.discount?j.discount+'% discount · '+j.decision:'',s.staff?.find(a=>a.id===j.intake)?.email].filter(Boolean).join('\n')+'\n')
+ if(s.staff&&j.decision==='pending')for(const op of ['approved','declined'])button(el,op==='approved'?'Approve discount':'Decline discount',()=>change(op,{id:j.id}))
+ }
+}
+async function render(){
+ const {data:{session}}=await db.auth.getSession()
+ out.hidden=!session
+ if(!session){
+ showForm('<h2>Start or resume an application</h2>'+field('email','Work email','email')+field('password','Password','password')+field('repeat','Confirm password for new accounts','password','')+'<button value="create">Create account</button><button value="login">Sign in</button>',async(d,action)=>{
+ const credentials={email:d.email,password:d.password}
+ if(action==='create'){
+ if(d.password!==d.repeat||d.password.length<10)throw Error('Enter matching passwords of at least 10 characters.')
+ const {error}=await db.auth.signUp({...credentials,options:{emailRedirectTo:location.origin+location.pathname}})
+ if(error)throw error
+ main.textContent='Check your email to verify your address. Return here and sign in to finish your application. If already registered, sign in.'
+ }else{const {error}=await db.auth.signInWithPassword(credentials);if(error)throw error;await render()}
+ });return
+ }
+ main.textContent=''
+ const s=await rpc('status')
+ if(s.reviewer){
+ if(s.primaryAdmin)await administration()
+ const {data,error}=await db.rpc('company_workspace',{op:'companies'})
+ if(error)throw error
+ for(const org of data)button(main,org.name,()=>workspace(org.id))
+ const rows=await rpc('list')
+ card('Applications · '+rows.filter(r=>r.decision==='pending').length+' pending')
+ for(const r of rows){
+ const d=r.details, el=card([d.kind==='staff'?'Company staff':'Separate contractor company',d.name,d.company,d.position,r.email,d.phone,d.city+', '+d.state,d.experience,d.source,new Date(r.submitted).toLocaleDateString(),r.decision].filter(Boolean).join('\n')+'\n')
+ if(r.decision==='pending')for(const op of ['approved','declined']){
+ const b=document.createElement('button');b.textContent=op==='declined'?'Decline':d.kind==='staff'?'Approve staff application':'Create separate company'
+ b.onclick=()=>{if(confirm(b.textContent+' for '+r.email+'?'))run(async()=>{await rpc(op,{},r.id);await render()})};el.append(b)
+ }
+ }return
+ }
+ if(s.active){card('Your staff account is active. Use the estimator link above.');return}
+ if(s.org)return workspace(s.org)
+ if(s.decision==='approved'){card('Approved. Ask your company owner to add or enable your email.');return}
+ if(s.decision){card(s.decision==='pending'?'Your application is awaiting review.':s.decision==='declined'?'Application declined. Contact the owner for help.':'Staff access disabled. Contact the owner.');return}
+ showForm('<h2>Who will use the app?</h2><label>Access requested<select name="kind" required><option value="">Choose one</option><option value="staff">Employee of an existing company</option><option value="contractor">Outside contractor · new company</option></select></label>'+field('name','Full name')+field('phone','Phone','tel')+field('company','Business name or Independent')+field('city','City')+field('state','State')+field('position','Job title or intended use')+field('experience','Years of experience (optional)','number','min="0"')+field('source','How did you hear about us? (optional)','text','')+'<label><input type="checkbox" name="consent" value="yes" required> I agree to Exotic Splash storing these details to review my request and contact me about account access.</label><button>Submit for approval</button>',async d=>{await rpc('apply',d);await render()})
+}
+run(render)
+</script></html>

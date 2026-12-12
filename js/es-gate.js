@@ -46,9 +46,9 @@ function showLogin(msg,kind,email){
     <label>Password<input id="loginPassword" type="password" autocomplete="current-password" required></label>
     <button type="submit" class="button" id="loginSubmit">Sign in</button>
   </form>
-  ${failed?`<div class="gate-next"><p><b>What to do next</b></p><ol class="gate-steps"><li>The email above is kept. Check it, then re-enter the password.</li><li>If you do not remember the password, use <b>Forgot password?</b>.</li><li>There is no public sign-up. Ask the owner to invite you and approve the account. New accounts stay off until then.</li></ol></div>`:''}
+  ${failed?`<div class="gate-next"><p><b>What to do next</b></p><ol class="gate-steps"><li>The email above is kept. Check it, then re-enter the password.</li><li>If you do not remember the password, use <b>Forgot password?</b>.</li><li>Use Create account to apply for access.</li></ol></div>`:''}
   <p class="gate-links"><button type="button" class="text-button" id="gateForgot">Forgot password?</button></p>
-  <p class="gate-small" id="noSignup">No public sign-up. Accounts are created by invitation from the owner; new accounts stay disabled until the owner approves them.</p>
+  <p><a href="register.html">Create account · Contractor sign-in</a></p>
   ${cfg.allowOfflineDemo?demoButton():''}`);
   if(failed){const pw=$('loginPassword');if(pw)setTimeout(()=>pw.focus(),0)}
 }
@@ -70,7 +70,7 @@ function showBlocked(profile){
   gateShell(`<h1 data-gate-state="blocked">Account not active</h1>
   <p>${profile?`Signed in as <b>${esc(profile.email)}</b>, but this account is ${profile.active?'not a staff role':'disabled or waiting for owner approval'}.`:'This account has no staff profile.'}</p>
   <p>Ask the owner to enable your account. No job or price data is loaded.</p>
-  <button type="button" class="button secondary" id="gateSignOut">Sign out</button>`);
+  <a href="register.html">Application status or contractor workspace</a> <button type="button" class="button secondary" id="gateSignOut">Sign out</button>`);
 }
 function showError(msg){
   gateShell(`<h1 data-gate-state="error">Could not load your workspace</h1><div class="gate-error" role="alert">${esc(msg)}</div>
@@ -538,7 +538,7 @@ function staffViewHTML(){
   return `<div class="view-heading"><span class="eyebrow">OWNER</span><h1>Staff access.</h1><p>Approve, disable, or change roles. Disabled accounts lose access to jobs and prices immediately (server-enforced).</p></div>
   <section class="card"><div class="info-banner"><b>Adding an employee:</b> Supabase Dashboard → Authentication → Users → <b>Invite user</b> (their email). They set a password from the invite email. New accounts start <b>disabled</b> — enable them here. There is no public sign-up.</div>
   ${list?`<div class="table-wrap"><table><thead><tr><th>Name / email</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody>${list.map(s=>{const me=s.id===rt.profile.id;return `<tr data-staff-row="${esc(s.id)}"><td>${esc(s.full_name||'')}<small>${esc(s.email)}</small></td><td>${esc(s.role)}</td><td>${s.active?'Active':'Disabled'}${s.disabled_reason?'<small>'+esc(s.disabled_reason)+'</small>':''}</td><td>${me?'<small>You</small>':`<button type="button" class="quiet" data-staff-id="${esc(s.id)}" data-staff-action="${s.active?'disable':'enable'}">${s.active?'Disable':'Enable'}</button> <button type="button" class="quiet" data-staff-id="${esc(s.id)}" data-staff-action="${s.role==='owner'?'make-employee':'make-owner'}">${s.role==='owner'?'Make employee':'Make owner'}</button>`}</td></tr>`}).join('')}</tbody></table></div>`:'<p class="method-note">Loading staff…</p>'}
-  <div class="inline-actions"><button type="button" class="quiet" id="esReloadStaff">Reload</button></div></section>`;
+  <div class="inline-actions"><button type="button" class="quiet" id="esReloadStaff">Reload</button><a href="register.html">Review applications</a></div></section>`;
 }
 async function loadStaff(){try{rt.staffList=await cloud.listStaff()}catch(e){rt.staffList=[];toast(e.message)}if(G().state.view==='staff')G().render()}
 async function staffAction(id,action){
