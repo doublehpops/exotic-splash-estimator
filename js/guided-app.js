@@ -157,6 +157,7 @@ function nextJobNumber(date){
 function guidedJob(base){
   const raw=base||{};
   const j=Object.assign(E.newJob(),raw);
+  j.contributionMode=raw.contributionMode||'standard';
   if(!raw.number)j.number=nextJobNumber(j.date);
   if(!j.id)j.id=uid();
   if(!j.createdAt)j.createdAt=nowISO();
@@ -333,6 +334,7 @@ function refreshDraftMark(j){
   else if(j.draftMark==='needs fixing')j.draftMark='draft';
 }
 function issueGate(j){
+  if(hasContribution(j)){if(!isOwner())return {ok:false,message:'Owner approval required.',acked:false};if(!calc().quoteReady)return {ok:false,message:'Verify the contribution details first.',acked:false};}
   if(!j)return {ok:false,code:'blocked',message:'No job to issue.'};
   syncPrepIntoEngineFields(j);
   const x=E.calculate(j,state.settings);
@@ -366,7 +368,7 @@ function save(opts){
   if(j){
     j.updatedAt=nowISO();syncPrepIntoEngineFields(j);
     const price=customerPrice(j);
-    if(price.ready&&Number(price.total)>0)j.customerQuoteTotal=Math.round(Number(price.total)*100)/100;
+    if(price.ready&&(Number(price.total)>0||hasContribution(j)))j.customerQuoteTotal=Math.round(Number(price.total)*100)/100;
     else delete j.customerQuoteTotal;
   }
   if(j&&opts&&opts.issue){
@@ -597,7 +599,14 @@ async function decideExtraDiscount(decision){
   }
   toast('Offline preview cannot approve a discount. The price was not changed.');
 }
-function calcLocal(){const j=ensureJob();syncPrepIntoEngineFields(j);syncDiscountApproval(j);return E.calculate(j,state.settings);}
+function hasContribution(j){return !!(j&&j.contributionMode&&j.contributionMode!=='standard')}
+function contributionCalc(j,x){
+  const Q=window.EsQuoteCore;
+  if(!Q||!Q.hasContribution(j))return x;
+  if(!isOwner())return {...x,quoteReady:false,quoteStatus:'pending',pendingReasons:['Company contribution awaiting owner approval.']};
+  try{return Q.applyContribution(j,x)}catch(e){return {...x,quoteReady:false,quoteStatus:'pending',pendingReasons:[e.message]}}
+}
+function calcLocal(){const j=ensureJob();syncPrepIntoEngineFields(j);syncDiscountApproval(j);return contributionCalc(j,E.calculate(j,state.settings));}
 const SERVER_FIELDS=['sqft','finished','levelArea','levelEquiv','lines','base','regularBase','discountable','discountSqft','choices','selected','addOn','discount','minimum','subtotal','salesTax','total','perSqft','balance','finalizedBlocked','personHours','hours','travelMiles','warnings','quoteReady','quoteStatus','pendingReasons'];
 const COST_FIELDS=['cost','profit','margin','mat','tax','labor','equip','overhead','overheadBase','contingency','travelCost','travelInQuote','direct','grossProfit','grossMargin','operatingProfit','operatingMargin'];
 function stripCosts(x){
@@ -625,10 +634,17 @@ function calc(){
   const x=calcLocal();
   if(!authMode())return x;
   const j=activeJob();const key=quoteKey(j);const sq=j&&serverQuotes[j.id];
-  const needsServer=!isOwner()||!!(j&&j.discountApprovalId);
+  const needsServer=!isOwner()||!!(j&&j.discountApprovalId)||hasContribution(j);
   if(!needsServer)return x;
-  if(sq&&sq.key===key)return overlayServer(x,sq.staff);
-  if(isOwner()){if(runtime.requestPreview)runtime.requestPreview(j,key);return x;}
+  if(sq&&sq.key===key){
+    if(isOwner()&&hasContribution(j)){
+      if(!sq.staff.contribution)return {...x,quoteReady:false,pendingReasons:sq.staff.pendingReasons||['Server contribution verification required.']};
+      const y={...x};for(const k of SERVER_FIELDS)if(sq.staff[k]!==undefined)y[k]=clone(sq.staff[k]);
+      return {...y,contribution:sq.staff.contribution,_server:sq.staff};
+    }
+    return overlayServer(x,sq.staff);
+  }
+  if(isOwner()){if(runtime.requestPreview)runtime.requestPreview(j,key);return hasContribution(j)?{...x,quoteReady:false,pendingReasons:['Awaiting server contribution verification.']}:x;}
   const y=stripCosts(x);
   y._serverPending=true;y.quoteReady=false;y.quoteStatus='pending';
   y.pendingReasons=['Server price check pending — totals are verified by the server before they can be shared.'].concat(x.pendingReasons||[]);
@@ -1175,6 +1191,7 @@ function stepSelections(j){
   </section>`;
 }
 function optionCardsHTML(x){
+  if(x.contribution)return '<div class="notice">Sponsored quote — regular pricing only.</div>';
   const regularTotal=x.choices&&x.choices.regular?x.choices.regular.total:0;
   if(x.multi){
     return Object.values(x.choices||{}).map(c=>{
@@ -1362,6 +1379,16 @@ function ownerViewHTML(){
     ${warnShow.length?`<div class="notice ${x.profit<0?'error':''}">${warnShow.map(escape).join('<br/><br/>')}</div>`:''}
   </div></details>`;
 }
+function contributionHTML(j,x){
+  const on=j.contributionMode!=='standard';
+  return `<section class="notice"><h4>Company contribution &amp; sponsorship</h4>
+  ${select('Estimate type','job.contributionMode',[['standard','Standard estimate'],['materials','Materials only — waive labor & equipment'],['partial','Partial sponsorship'],['full','Full sponsorship']])}
+  ${on?select('Contribution category (internal)','job.contributionReason',[['other','Other / goodwill'],['veteran','Veteran assistance'],['community','Community assistance'],['nonprofit','Nonprofit assistance'],['hardship','Hardship assistance']]):''}
+  ${on&&isOwner()?`<p>Use regular pricing. Do not combine with an extra discount. Confirm the supplier quote and applicable taxes; the amount below is the customer charge, not an automatic tax deduction.</p>
+  ${j.contributionMode==='full'?'':field(j.contributionMode==='materials'?'Confirmed materials-only charge ($, before customer tax)':'Contribution credit ($, before customer tax)','job.contributionAmount','number','Enter the verified amount. Do not add markup for an at-cost materials estimate.','step="0.01"')}
+  ${checkbox('I confirm the charge, applicable taxes, and waived scope','job.contributionConfirmed')}
+  ${x.contribution?`<p><b>Standard value:</b> ${cash(x.contribution.original)} · <b>Company contribution:</b> ${cash(x.contribution.credit)} · <b>Customer total:</b> ${cash(x.total)}</p>`: `<p>${(x.pendingReasons||[]).map(escape).join(' · ')}</p>`}` :on?'<p>Save this job as a contribution request. Only an owner can confirm the amount and issue the estimate.</p>':''}</section>`;
+}
 function stepPricing(j){
   const x=calc();
   const moist=moistureSelectedAreas(j);
@@ -1373,7 +1400,8 @@ function stepPricing(j){
     :`<p class="hint">Regular is the full price. Option 1 is lower when the customer pays by bank transfer: half to book the job, half at the final walkthrough. Option 2 is in between and splits into three payments — half, then 25%, then the last 25% within 14 days. Choose one. They do not combine.</p>
     <div id="optionCards" class="option-grid">${optionCardsHTML(x)}</div>`}
   <div class="fields">${select('Selected price','job.priceOption',tierChoices)}</div>
-  ${catalog?'':discountRequestHTML(j)}
+  ${contributionHTML(j,x)}
+  ${catalog||j.contributionMode!=='standard'?'':discountRequestHTML(j)}
   <details class="more-options"><summary>More options</summary><div class="detail-body">
     <div class="fields">${select('Document type','job.docType',[['estimate','Estimate'],['invoice','Invoice']])}${field('Customer sales tax (%)','job.tax','number')}</div>
     ${checkbox('Show all pricing options on the customer document','job.showOptions')}
@@ -1945,6 +1973,11 @@ function customerDocument(){
   const j=activeJob(),s=state.settings,x=calc(),b=s.business;
   const vis=customerVisibleLines(x);
   const catalog=isCatalogJob(j);
+  if(hasContribution(j)){
+    if(!x.quoteReady||!x.contribution)return '<article class="document"><h2>Company contribution — pending owner verification</h2><p>Not a finalized estimate.</p></article>';
+    const snap=window.EsQuoteCore.customerSnapshotSafe(E,j,x,s);
+    return '<article class="document contribution-document">'+window.EsEstimateView.render({estimate:snap})+'</article>';
+  }
   const prepNotes=j.areas.filter(a=>(a.conditionRating&&a.conditionRating!=='unknown')||(a.prep&&Object.values(a.prep).some(v=>v===true))).map(a=>{
     const items=PREP_ITEMS.filter(p=>a.prep&&a.prep[p.key]).map(p=>p.label);
     return `• ${escape(a.name)}: condition ${escape(a.conditionRating||'unknown')}${items.length?' — '+items.map(escape).join(', '):''}${a.conditionNotes?' — '+escape(a.conditionNotes):''}`;
@@ -2024,7 +2057,7 @@ function estimatorLabel(j){
 }
 function customerPrice(j){
   try{
-    const x=E.calculate(j,state.settings);
+    const x=contributionCalc(j,E.calculate(j,state.settings));
     if(!x||!x.quoteReady)return {ready:false,total:null};
     const total=Number(x.total);
     return {ready:true,total:Number.isFinite(total)?total:null};
@@ -2446,9 +2479,10 @@ function exportCosts(){
 function printDocument(type){
   const j=activeJob(),x=calc();
   if(type==='customer'&&(x.blockingIssues||[]).length){toast(x.blockingIssues[0].message);return}
-  if(type!=='guide'&&!x.sqft){toast('Add square footage before printing.');return}
+  if(type!=='guide'&&!x.sqft&&!(type==='customer'&&x.contribution)){toast('Add square footage before printing.');return}
   if((type==='customer'||type==='guide')&&(!j.customer&&!j.company||!j.address)){toast('Add customer and address before printing.');return}
-  if(type==='customer'&&x.total<=0){toast('Set a customer price before printing.');return}
+  if(type==='customer'&&hasContribution(j)&&(!isOwner()||!x.quoteReady||!x.contribution)){toast('Owner must verify the contribution first.');return}
+  if(type==='customer'&&x.total<=0&&!x.contribution){toast('Set a customer price before printing.');return}
   let html;
   if(type==='customer'){
     html=customerDocument()+(j.includeGuideWithEstimate!==false?('<div class="page-break"></div>'+customerGuideDocument()):'');
@@ -2461,6 +2495,7 @@ function printDocument(type){
 function exportHTML(type){
   const j=activeJob();
   const priced=calc();
+  if(type==='customer'&&hasContribution(j)&&(!isOwner()||!priced.quoteReady||!priced.contribution)){toast('Owner must verify the contribution first.');return}
   if((type==='customer')&&(priced.blockingIssues||[]).length){toast(priced.blockingIssues[0].message);return}
   let body;
   if(type==='customer'){body=customerDocument()+(j.includeGuideWithEstimate!==false?('<hr/>'+customerGuideDocument()):'');}
@@ -2567,7 +2602,11 @@ document.addEventListener('input',e=>{
   let val=t.type==='checkbox'?t.checked:t.value;
   if(t.type==='number')val=t.value===''?'':Number(t.value);
   const prev=getPath(path);
+  if(path==='job.contributionConfirmed'&&!isOwner()){toast('Owner only');return;}
+  if(path==='job.contributionAmount'&&!isOwner()){toast('Owner only');return;}
+  if(path!=='job.contributionConfirmed'&&path.startsWith('job.')&&prev!==val&&activeJob().contributionMode!=='standard')activeJob().contributionConfirmed=false;
   setPath(path,val);
+  if(path==='job.contributionMode'){activeJob().contributionConfirmed=false;activeJob().contributionAmount='';if(val!=='standard'){activeJob().priceOption='regular';activeJob().showOptions=false;}}
   if(path.includes('job.areas')&&(path.endsWith('.length')||path.endsWith('.width')||path.endsWith('.sqftMode'))){
     const m=path.match(/job\.areas\.(\d+)/);
     if(m){

@@ -172,10 +172,37 @@ function recordedDiscountAmount(snapshot){
 function customerVisibleLines(x){
   return (x.lines||[]).filter(l=>{const k=l.kind||'';return k!=='mileage'&&k!=='travel'&&k!=='equipment'&&k!=='overhead'&&k!=='equip'&&k!=='unpriced'});
 }
+const CONTRIBUTION_TERMS='The company voluntarily waives the stated charges for the approved scope. Additional materials, unforeseen conditions or scope changes require separate written approval. Applicable taxes and existing contract and warranty terms remain in effect. This is a company contribution, not a tax-deductible charitable donation receipt.';
+function contributionMode(job){return String(job&&job.contributionMode||'standard')}
+function hasContribution(job){return contributionMode(job)!=='standard'}
+/** Owner-confirmed customer charges, never a deduction of internal cost fields. */
+function applyContribution(job,x){
+  const mode=contributionMode(job);
+  if(mode==='standard')return x;
+  if(!['materials','partial','full'].includes(mode))throw new HttpError(400,'invalid_contribution','Unknown contribution type');
+  if(job.discountApprovalId||n(job.discount)>0||job.priceOption&&job.priceOption!=='regular')throw new HttpError(422,'invalid_contribution','Use regular pricing and remove other discount approvals before sponsoring a job.');
+  if(!x.quoteReady)return x;
+  const original=r2(x.subtotal);
+  if(!(original>0))throw new HttpError(422,'invalid_contribution','A positive standard project value is required.');
+  const raw=mode==='full'?0:job.contributionAmount;
+  if(raw===''||raw==null||!Number.isFinite(Number(raw))||Number(raw)<0)throw new HttpError(422,'invalid_contribution','Enter a valid confirmed amount.');
+  const amount=r2(raw);
+  const subtotal=mode==='partial'?r2(original-amount):amount;
+  if(subtotal<0||subtotal>=original||(mode!=='full'&&subtotal===0))throw new HttpError(422,'invalid_contribution','Contribution must reduce the standard project value; use full sponsorship for a zero balance.');
+  const taxRate=Number(job.tax||0);
+  if(!Number.isFinite(taxRate)||taxRate<0||taxRate>100)throw new HttpError(422,'invalid_contribution','Verify the applicable customer tax rate.');
+  if(job.contributionConfirmed!==true)throw new HttpError(422,'invalid_contribution','Owner must confirm the charge, taxes and waived scope.');
+  const credit=r2(original-subtotal),salesTax=r2(subtotal*taxRate/100),total=r2(subtotal+salesTax);
+  const c={mode,original,credit,subtotal,reason:['community','veteran','nonprofit','hardship','other'].includes(job.contributionReason)?job.contributionReason:'other',
+    label:mode==='materials'?'Materials-only · all non-material charges waived':mode==='partial'?'Partial company sponsorship':'Full project sponsorship'};
+  const selected={...x.selected,label:c.label,short:c.label,pre:original,minimum:0,discount:0,subtotal,salesTax,total,savings:credit,savingsPct:r2(credit/original*100),payments:[],breakdown:null};
+  return {...x,contribution:c,base:original,minimum:0,discount:0,subtotal,salesTax,total,selected,choices:{regular:selected},lines:[{kind:'project',label:'Standard project value (before contribution)',qty:1,unit:'project',rate:original,total:original}],perSqft:x.sqft?total/x.sqft:0,balance:Math.max(0,total-n(job.paid)),profit:subtotal-n(x.cost),margin:subtotal?(subtotal-n(x.cost))/subtotal*100:0,grossProfit:subtotal-n(x.labor)-n(x.mat)-n(x.tax),grossMargin:subtotal?(subtotal-n(x.labor)-n(x.mat)-n(x.tax))/subtotal*100:0,operatingProfit:subtotal-n(x.cost),operatingMargin:subtotal?(subtotal-n(x.cost))/subtotal*100:0};
+}
 function quoteAllocation(x){
   const subtotal=n(x.subtotal),salesTax=n(x.salesTax),total=n(x.total);
   const matW=n(x.mat)+n(x.tax),labW=n(x.labor),otherW=Math.max(0,n(x.overhead)+n(x.contingency));
   const weight=matW+labW+otherW;let materials=0,labor=0,other=0;
+  if(x.contribution&&x.contribution.mode==='materials')return {label:'Confirmed customer materials charge',personHours:n(x.personHours),hourRows:(x.hours||[]).map(h=>({label:h.label,hours:n(h.qty)})),materials:subtotal,labor:0,other:0,subtotal,salesTax,total,sumParts:subtotal,reconciles:true};
   if(subtotal<=0||weight<=0){other=subtotal}
   else{materials=Math.round(subtotal*(matW/weight)*100)/100;labor=Math.round(subtotal*(labW/weight)*100)/100;other=Math.round((subtotal-materials-labor)*100)/100}
   const sumParts=Math.round((materials+labor+other)*100)/100;
@@ -207,6 +234,7 @@ function staffSnapshot(E,job,x,settings){
     startingLines:(x.catalog.startingLines||[]).map(safeLine),adjustments:(x.catalog.adjustments||[]).map(safeLine),lines:(x.catalog.lines||[]).map(safeLine)}:null;
   return{
     coreVersion:CORE_VERSION,
+    ...(x.contribution?{contribution:clone(x.contribution)}:{}),
     sqft:n(x.sqft),finished:n(x.finished),levelArea:n(x.levelArea),levelEquiv:n(x.levelEquiv),
     lines:customerVisibleLines(x).map(safeLine),
     base:n(x.base),regularBase:n(x.regularBase),discountable:n(x.discountable),discountSqft:n(x.discountSqft),
@@ -265,13 +293,14 @@ function customerSnapshot(E,job,x,settings){
   });
   return{
     schema:1,
+    ...(x.contribution?{contribution:{mode:x.contribution.mode,original:x.contribution.original,credit:x.contribution.credit,subtotal:x.contribution.subtotal,label:x.contribution.label}}:{}),
     business:{name:b.name||'',address:b.address||'',phone:b.phone||'',email:b.email||''},
     document:{type:job.docType==='invoice'?'invoice':'estimate',number:job.number||'',date:job.date||''},
     customer:{name:job.customer||'',company:job.company||'',address:job.address||''},
     project:{catalog,type:job.projectType||'floor',package:job.garagePackage||'',itemCount:(job.catalogItems||[]).length,sqft:n(x.sqft)},
-    lines:catalog?[]:customerVisibleLines(x).map(safeLine),
-    catalogStarting:catalog&&x.catalog?(x.catalog.startingLines||[]).map(safeLine):[],
-    catalogAdjustments:catalog&&x.catalog?(x.catalog.adjustments||[]).map(safeLine):[],
+    lines:catalog&&!x.contribution?[]:customerVisibleLines(x).map(safeLine),
+    catalogStarting:catalog&&!x.contribution&&x.catalog?(x.catalog.startingLines||[]).map(safeLine):[],
+    catalogAdjustments:catalog&&!x.contribution&&x.catalog?(x.catalog.adjustments||[]).map(safeLine):[],
     scope:(job.areas||[]).filter(a=>n(computeAreaSqft(a))).map(a=>({name:a.name||'Area',sqft:n(computeAreaSqft(a)),description:E.describe(a),
       grip:!!a.grip,topcoat:!!(a.topcoat&&a.topcoat!=='none'),moisture:!!a.moisture,color:a.color||'',flakeBlend:a.style==='flake'?(a.flakeBlendLabel||''):''})),
     prepNotes,
@@ -281,12 +310,12 @@ function customerSnapshot(E,job,x,settings){
     options:Object.values(x.choices||{}).map(c=>({key:c.key,label:c.label,rate:n(c.rate),total:n(c.total),savings:n(c.savings),savingsPct:n(c.savingsPct),savingsBasis:'full quote total',
       finishAmount:n(c.breakdown&&c.breakdown.finishAmount),extrasAmount:n(c.breakdown&&c.breakdown.extrasAmount),reconciles:!!(c.breakdown&&c.breakdown.reconciles),paymentsReconcile:c.paymentsReconcile!==false,
       payments:(c.payments||[]).map(p=>({pct:n(p.pct),label:String(p.label||''),amount:n(p.amount)}))})),
-    showOptions:!!((job.showOptions||sel.key!=='regular')&&x.sqft&&x.quoteReady),
+    showOptions:!x.contribution&&!!((job.showOptions||sel.key!=='regular')&&x.sqft&&x.quoteReady),
     addOn:x.addOn&&x.addOn.included?{included:true,label:x.addOn.label||'',rate:n(x.addOn.rate)}:{included:false},
     allocation:(()=>{const q=quoteAllocation(x);return{materials:q.materials,labor:q.labor,other:q.other,subtotal:q.subtotal,salesTax:q.salesTax,total:q.total}})(),
     quoteReady:!!x.quoteReady,quoteStatus:x.quoteStatus||'',pendingReasons:(x.pendingReasons||[]).map(String),
     ...(Array.isArray(x.sections)&&x.sections.length>1?{sections:x.sections.map(s=>({label:String(s.label||''),type:String(s.projectType||''),address:String(s.address||''),subtotal:s.quoteReady?n(s.subtotal):0,quoteReady:!!s.quoteReady}))}:{}),
-    priceNotes:settings.notes||'',terms:job.terms||'',jobNotes:job.notes||''
+    priceNotes:settings.notes||'',terms:(job.terms||'')+(x.contribution?'\n\n'+CONTRIBUTION_TERMS:''),jobNotes:job.notes||''
   };
 }
 function staffSnapshotSafe(E,job,x,settings){return scrubSensitive(staffSnapshot(E,job,x,settings))}
@@ -337,6 +366,12 @@ async function handleQuoteRequest(body,deps,E){
       jobData=jobForTransport(source);
       if(!owner)applyEmployeeLocks(jobData,stored?stored.job_data:null);
     }
+    const contribution=hasContribution(jobData);
+    if(contribution&&!owner){
+      if(mode!=='preview')throw new HttpError(403,'forbidden','Only the owner can approve and issue a company contribution.');
+      // Employees can request a contribution in their draft, but cannot receive privileged cost estimates or issue it.
+    }
+    if(contribution&&mode==='discount-request')throw new HttpError(422,'invalid_contribution','Contribution and extra discounts cannot be combined.');
     const clientDiscount=n(jobData.discount);
     const approvalId=jobData.discountApprovalId||body.discountApprovalId||null;
     const approvalUuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(approvalId||''));
@@ -345,6 +380,21 @@ async function handleQuoteRequest(body,deps,E){
     const pb=await deps.getPriceBook();
     const markup=stored?await deps.getJobMarkup(stored.id):null;
     let {settings,job,x}=computeQuote(E,{jobData,staffSettings:pb.staff_settings,ownerSettings:pb.owner_settings,markupPct:markup});
+    if(contribution){
+      if(clientDiscount>0||approvalId)throw new HttpError(422,'invalid_contribution','Remove the existing discount before applying a company contribution.');
+      if(owner){
+        if(mode==='record'){
+          if(body.contributionConfirm!==true)throw new HttpError(422,'invalid_contribution','Owner must explicitly confirm the contribution before recording.');
+          const stop=priceStop(x,owner,body);if(stop)return stop;
+        }
+        try{x=applyContribution(job,x)}catch(e){
+          if(mode==='record')throw e;
+          x={...x,quoteReady:false,quoteStatus:'pending',pendingReasons:[e.message]};
+        }
+      }else{
+        x={...x,quoteReady:false,quoteStatus:'pending',pendingReasons:['Company contribution awaiting owner approval.']};
+      }
+    }
     const DA=discountApi();
     const enforce=!settings.discountApproval||settings.discountApproval.enforce!==false;
     const estimateId=stored?stored.id:(job.id||jobId);
@@ -416,7 +466,7 @@ async function handleQuoteRequest(body,deps,E){
   }
 }
 
-return{CORE_VERSION,STAFF_SECTIONS,OWNER_SECTIONS,merge,deepMergeSettings,splitSettings,buildSettings,redactedStaffSettings,recordedDiscountAmount,
+return{CONTRIBUTION_TERMS,hasContribution,applyContribution,CORE_VERSION,STAFF_SECTIONS,OWNER_SECTIONS,merge,deepMergeSettings,splitSettings,buildSettings,redactedStaffSettings,recordedDiscountAmount,
   prepareJob,jobForTransport,applyEmployeeLocks,computeAreaSqft,approvedAdjustment,approvedAdjustmentCap,capBase,
   customerVisibleLines,quoteAllocation,staffWarnings,staffSnapshot,staffSnapshotSafe,internalSnapshot,customerSnapshot,customerSnapshotSafe,scrubSensitive,computeQuote,handleQuoteRequest,HttpError};
 });
