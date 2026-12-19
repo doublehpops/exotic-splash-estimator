@@ -55,7 +55,7 @@ const window={
   localStorage:{getItem(){return null},setItem(){},removeItem(){}},
   location:{hash:'',href:'http://127.0.0.1/'},
   addEventListener(){},
-  setTimeout,clearTimeout,alert(){}
+  setTimeout,clearTimeout,alert(){},scrollTo(){}
 };
 window.window=window;window.document=document;
 const context=vm.createContext(window);
@@ -85,6 +85,8 @@ jobs[JOB].job_data=G.quoteInput(j);
   assert.ok(DC.isServerApprovalId(j.discountApprovalId));
   assert.notStrictEqual(String(j.discountApprovalId).slice(0,3),'da_');
   assert.strictEqual(j.discountServerStatus,'pending');
+  await G.requestExtraDiscount();
+  assert.strictEqual(calls.filter(c=>c.mode==='discount-request').length,1,'second identical click must not create another request');
   const pending=G.calc();
   assert.strictEqual(pending.choices.regular.total,7000);
   assert.strictEqual(pending.choices.opt1.total,5000);

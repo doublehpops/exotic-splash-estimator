@@ -545,54 +545,89 @@ function syncDiscountApproval(j){
   const checked=store.check({id:j.discountApprovalId,estimateId:j.id,revision,tier:j.priceOption||'regular',beforeTotal:before.total,markStale:false});
   j.discountApproval=checked.ok?{ok:true,amount:checked.amount,tier:checked.request&&checked.request.tier}:null;
 }
+let discountActionBusy=false;
+function identicalPendingDiscount(j,amount,percent){
+  const DC=window.EsDiscountClient;
+  if(!j||!j.discountApprovalId)return false;
+  const serverId=DC&&DC.isServerApprovalId(j.discountApprovalId);
+  if(authMode()&&!serverId)return false;
+  if((j.discountServerStatus||'pending')!=='pending')return false;
+  const selected=j.priceOption||'regular';
+  if(j.discountServerTier&&j.discountServerTier!==selected)return false;
+  const blankAmount=amount===''||amount==null;
+  const blankPercent=percent===''||percent==null;
+  if(!blankAmount&&j.discountServerAmount!=null&&Math.abs(Number(amount)-Number(j.discountServerAmount))>0.009)return false;
+  if(!blankPercent&&j.discountServerPercent!=null&&Math.abs(Number(percent)-Number(j.discountServerPercent))>0.009)return false;
+  return true;
+}
 async function requestExtraDiscount(){
   const j=activeJob();
+  if(discountActionBusy)return;
   j.discountApproval=null;j.discount=0;
   const amount=j.discountRequestAmount;
   const percent=j.discountRequestPercent;
   const blankAmount=amount===''||amount==null;
   const blankPercent=percent===''||percent==null;
-  if(authMode()){
-    const DC=window.EsDiscountClient;
-    const res=await DC.requestDiscount(runtime.discountCall,{
-      serverId:j._serverId,jobData:quoteInput(j),
-      amount:blankAmount?null:amount,percent:blankPercent?null:percent,reason:j.discountRequestReason
-    });
-    if(!res.ok){toast(res.error);return;}
-    j.discountApprovalId=res.id;
-    j.discountServerStatus='pending';
-    j.discountServerTier=res.tier||j.priceOption||'regular';
-    j.discountServerAmount=res.request&&res.request.amount;
-    toast('Request recorded on the server. The customer total stays the same until the owner approves.');
+  if(identicalPendingDiscount(j,amount,percent)){
+    toast('This extra discount is already waiting for owner approval. The customer total stays the same.');
     render();
     return;
   }
-  const DA=window.EsDiscountApproval;const store=discountStore();
-  if(!DA||!store){toast('Approval tools are not loaded');return;}
-  const before=E.calculate(j,state.settings);
-  const revision=DA.revisionOf(j,before.total);
-  const res=store.request({id:'offline-preview',role:'employee'},{
-    estimateId:j.id,revision,tier:j.priceOption||'regular',beforeTotal:before.total,
-    amount:blankAmount?null:amount,percent:blankPercent?null:percent,reason:j.discountRequestReason
-  });
-  if(!res.ok){toast(res.error);return;}
-  j.discountApprovalId=res.request.id;
-  j.discountServerStatus='pending';
-  toast('Offline preview only. This is not a server approval and cannot be finalized.');
-  render();
+  discountActionBusy=true;
+  try{
+    if(authMode()){
+      const DC=window.EsDiscountClient;
+      const res=await DC.requestDiscount(runtime.discountCall,{
+        serverId:j._serverId,jobData:quoteInput(j),
+        amount:blankAmount?null:amount,percent:blankPercent?null:percent,reason:j.discountRequestReason
+      });
+      if(!res.ok){toast(res.error);return;}
+      j.discountApprovalId=res.id;
+      j.discountServerStatus='pending';
+      j.discountServerTier=res.tier||j.priceOption||'regular';
+      j.discountServerAmount=res.request&&res.request.amount;
+      j.discountServerPercent=res.request&&res.request.percent;
+      toast(res.reused?'This extra discount is already waiting for owner approval. The customer total stays the same.':'Request recorded on the server. The customer total stays the same until the owner approves.');
+      render();
+      return;
+    }
+    const DA=window.EsDiscountApproval;const store=discountStore();
+    if(!DA||!store){toast('Approval tools are not loaded');return;}
+    const before=E.calculate(j,state.settings);
+    const revision=DA.revisionOf(j,before.total);
+    const res=store.request({id:'offline-preview',role:'employee'},{
+      estimateId:j.id,revision,tier:j.priceOption||'regular',beforeTotal:before.total,
+      amount:blankAmount?null:amount,percent:blankPercent?null:percent,reason:j.discountRequestReason
+    });
+    if(!res.ok){toast(res.error);return;}
+    j.discountApprovalId=res.request.id;
+    j.discountServerStatus='pending';
+    j.discountServerTier=res.request.tier||j.priceOption||'regular';
+    j.discountServerAmount=res.request.amount;
+    toast(res.reused?'This extra discount is already waiting for owner approval. The customer total stays the same.':'Offline preview only. This is not a server approval and cannot be finalized.');
+    render();
+  }finally{
+    discountActionBusy=false;
+  }
 }
 async function decideExtraDiscount(decision){
   const j=activeJob();
+  if(discountActionBusy)return;
   if(authMode()){
     if(!isOwner()){toast('Only the owner can approve or reject. The price was not changed.');return;}
-    const DC=window.EsDiscountClient;
-    const res=await DC.decideDiscount(runtime.discountCall,{id:j.discountApprovalId,serverId:j._serverId,decision});
-    if(!res.ok){toast(res.error);j.discountApproval=null;return;}
-    j.discountServerStatus=res.status;
-    j.discountApproval=null;
-    toast(res.status==='approved'?'Approved on the server for this revision and tier.':'Rejected. The customer total is unchanged.');
-    if(runtime.requestPreview)runtime.requestPreview(j,quoteKey(j),true);
-    render();
+    discountActionBusy=true;
+    try{
+      const DC=window.EsDiscountClient;
+      const res=await DC.decideDiscount(runtime.discountCall,{id:j.discountApprovalId,serverId:j._serverId,decision});
+      if(!res.ok){toast(res.error);j.discountApproval=null;return;}
+      j.discountServerStatus=res.status;
+      j.discountApproval=null;
+      toast(res.status==='approved'?'Approved on the server for this revision and tier.':'Rejected. The customer total is unchanged.');
+      if(runtime.requestPreview)runtime.requestPreview(j,quoteKey(j),true);
+      render();
+    }finally{
+      discountActionBusy=false;
+    }
     return;
   }
   toast('Offline preview cannot approve a discount. The price was not changed.');
@@ -1206,16 +1241,29 @@ function discountRequestHTML(j){
   /* The server's preview carries the live approval status; it wins over the copy saved with the job
      (e.g. the owner approved from the Approvals inbox and this device has not reloaded the job). */
   const sq=serverQuotes[j.id];const live=authMode()&&serverId&&sq&&sq.staff&&sq.staff.discountStatus;
-  if(live&&live!=='none'&&live!==j.discountServerStatus)j.discountServerStatus=live;
+  if(sq&&sq.staff){
+    if(sq.staff.discountTier)j.discountServerTier=sq.staff.discountTier;
+    if(sq.staff.discountAmount!=null)j.discountServerAmount=sq.staff.discountAmount;
+  }
+  /* A timed-out bind used to surface as bad_request and hide Approve/Reject.
+     Keep a known pending/approved/rejected status instead of replacing it. */
+  if(live&&live!=='none'&&live!==j.discountServerStatus){
+    if(!(live==='bad_request'&&/^(pending|approved|rejected)$/.test(j.discountServerStatus||'')))j.discountServerStatus=live;
+  }
   const status=authMode()?(serverId?(j.discountServerStatus||'pending'):'none'):(j.discountServerStatus||'none');
+  const selectedTier=j.priceOption||'regular';
+  const linkedTier=j.discountServerTier||'';
+  const tierMismatch=!!(serverId&&linkedTier&&linkedTier!==selectedTier);
+  const pendingNow=status==='pending';
   const ask=`<div class="fields three">${field('Extra discount amount ($)','job.discountRequestAmount','number','Dollars off the selected tier only. Leave blank to use a percent.')}${field('Or percent (%)','job.discountRequestPercent','number','Use one, not both.')}${field('Reason','job.discountRequestReason','text','Required. Shown on the approval record.')}</div>
-  <button type="button" class="button secondary" id="requestExtraDiscount">Request owner approval</button>`;
-  const review=owner&&serverId&&status==='pending'?`<div class="inline-actions"><button type="button" class="button" id="approveExtraDiscount">Approve request</button><button type="button" class="button secondary" id="rejectExtraDiscount">Reject request</button></div>`:'';
-  const detail=serverId?` · server record ${escape(j.discountApprovalId)} · tier ${escape(j.discountServerTier||'')} · ${cash(j.discountServerAmount)}`:(authMode()?' · no server approval':' · offline preview, not a server approval');
+  <button type="button" class="button secondary" id="requestExtraDiscount"${discountActionBusy||pendingNow&&identicalPendingDiscount(j,j.discountRequestAmount,j.discountRequestPercent)?' disabled':''}>${pendingNow&&identicalPendingDiscount(j,j.discountRequestAmount,j.discountRequestPercent)?'Waiting for owner approval':'Request owner approval'}</button>`;
+  const review=owner&&serverId&&pendingNow?`<div class="inline-actions"><button type="button" class="button" id="approveExtraDiscount"${discountActionBusy?' disabled':''}>Approve request</button><button type="button" class="button secondary" id="rejectExtraDiscount"${discountActionBusy?' disabled':''}>Reject request</button></div>`:'';
+  const detail=serverId?` · server record ${escape(j.discountApprovalId)} · request tier ${escape(linkedTier||'')} · selected tier ${escape(selectedTier)} · ${cash(j.discountServerAmount)}`:(authMode()?' · no server approval':' · offline preview, not a server approval');
+  const mismatch=tierMismatch?`<div class="warn-banner" role="alert"><b>Tier mismatch.</b> This approval is for <b>${escape(linkedTier)}</b>, but the selected price is <b>${escape(selectedTier)}</b>. The reduction will not apply until the selected tier matches the request.</div>`:'';
   return `<div class="divider"></div><h4 style="margin:0 0 8px;font-size:13px">Extra discount</h4>
   <p class="method-note">The reduction applies only to the selected tier and revision after the server approves it. The other tiers stay at their own prices. Pending and rejected requests leave every total unchanged.</p>
   <div class="info-banner"><b>Status:</b> ${escape(status)}${detail}</div>
-  ${ask}${review}`;
+  ${mismatch}${ask}${review}`;
 }
 function travelFormulaHTML(x){
   const t=x.travel;const owner=isOwner();

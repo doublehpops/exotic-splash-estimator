@@ -395,6 +395,7 @@ async function reloadPriceBook(){
 /* ------------------------------------------------------------------ discount request inbox */
 const money=v=>(Number(v)||0).toLocaleString('en-US',{style:'currency',currency:'USD'});
 let badgeTimer=null;
+let approvalDecisionBusy=false;
 const APPROVAL_FILTERS=[['pending','Pending'],['approved','Approved'],['rejected','Rejected'],['stale','Stale'],['consumed','Applied'],['','All']];
 function approvalsViewHTML(){
   const owner=rt.profile.role==='owner';const list=rt.approvals;
@@ -479,7 +480,9 @@ async function refreshApprovalBadge(){
   const b=$('esApprovalBadge');if(b){b.textContent=String(rt.approvalsPending);b.hidden=!rt.approvalsPending}
 }
 async function decideFromInbox(id,estimateId,decision){
+  if(approvalDecisionBusy)return;
   if(decision==='reject'&&!W.confirm('Reject this discount request? The customer total stays unchanged.'))return;
+  approvalDecisionBusy=true;
   try{
     const res=await serverQuote('discount-decide',estimateId,null,{id,decision,estimateId});
     const j=G().state.jobs.find(x=>x._serverId===estimateId);
@@ -487,6 +490,7 @@ async function decideFromInbox(id,estimateId,decision){
     toast(decision==='approve'?'Approved. The reduction applies to that estimate revision and tier.':'Rejected.');
     await loadApprovals();refreshApprovalBadge();
   }catch(e){toast(e.code==='conflict'?'That request is no longer pending — reloading.':e.message);loadApprovals()}
+  finally{approvalDecisionBusy=false}
 }
 
 /* ------------------------------------------------------------------ customer acceptances */

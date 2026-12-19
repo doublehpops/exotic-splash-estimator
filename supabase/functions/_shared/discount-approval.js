@@ -40,6 +40,42 @@ function revisionOf(job,beforeTotal){
   return hash(JSON.stringify(payload));
 }
 function fail(status,code,error){return {ok:false,status,code,error}}
+function failRow(status,code,error,row){
+  const out=fail(status,code,error);
+  if(row){
+    out.id=row.id;out.tier=row.tier;out.amount=row.amount;
+    out.beforeTotal=row.beforeTotal;out.afterTotal=row.afterTotal;
+    out.request=publicView(row);
+  }
+  return out;
+}
+function mapRpcError(error){
+  const msg=(error&&error.message)||'Request failed';
+  const code=(error&&error.code)||'';
+  if(code==='42501')return {ok:false,status:403,code:'forbidden',error:msg};
+  if(code==='22023')return {ok:false,status:400,code:'invalid_reduction',error:msg};
+  if(code==='P0002')return {ok:false,status:404,code:'not_found',error:msg};
+  /* 40001 is kept only so an older deployment still maps if PostgREST returns it
+     once. New discount RPCs must not raise 40001: PostgREST retries that SQLSTATE. */
+  if(code==='40001'||code==='P0001'||code==='PT409'){
+    let name='conflict';
+    if(/different estimate/i.test(msg))name='cross_estimate';
+    else if(/already applied/i.test(msg))name='replay';
+    else if(/changed after approval|approval is stale/i.test(msg))name='stale_approval';
+    else if(/amount cannot/i.test(msg))name='tamper';
+    else if(/pending/i.test(msg))name='pending';
+    else if(/rejected/i.test(msg))name='rejected';
+    return {ok:false,status:409,code:name,error:msg};
+  }
+  if(/pending request does not reduce/i.test(msg))return {ok:false,status:409,code:'pending',error:msg};
+  if(/rejected request does not reduce/i.test(msg))return {ok:false,status:409,code:'rejected',error:msg};
+  if(/already applied/i.test(msg))return {ok:false,status:409,code:'replay',error:msg};
+  if(/approval is stale|changed after approval/i.test(msg))return {ok:false,status:409,code:'stale_approval',error:msg};
+  if(/different estimate/i.test(msg))return {ok:false,status:409,code:'cross_estimate',error:msg};
+  if(/no longer pending/i.test(msg))return {ok:false,status:409,code:'conflict',error:msg};
+  if(/amount cannot/i.test(msg))return {ok:false,status:409,code:'tamper',error:msg};
+  return {ok:false,status:400,code:'bad_request',error:msg};
+}
 function publicView(row){
   if(!row)return null;
   return {
@@ -78,13 +114,15 @@ function createStore(opts){
       amount=r2(input.amount);
     }
     if(!(amount>0)||amount>=beforeTotal)return fail(400,'invalid_reduction','Reduction must be positive and leave a selling total above zero');
+    const existing=rows.find(r=>r.status==='pending'&&r.estimateId===estimateId&&r.revision===revision&&r.tier===tier&&r.amount===amount&&r.requesterId===actor.id);
+    if(existing)return {ok:true,status:200,reused:true,request:publicView(existing)};
     const row={
       id:nextId(),estimateId,revision,tier,beforeTotal,amount,percent,reason,
       afterTotal:r2(beforeTotal-amount),requesterId:actor.id,requestedAt:input.now||new Date().toISOString(),
       status:'pending',ownerId:null,decidedAt:null,appliedAt:null,ownerNote:null,lowMarginException:false
     };
     rows.push(row);
-    return {ok:true,status:201,request:publicView(row)};
+    return {ok:true,status:201,reused:false,request:publicView(row)};
   }
   function decide(actor,input){
     input=input||{};
@@ -106,15 +144,15 @@ function createStore(opts){
     return {ok:true,status:200,request:publicView(row)};
   }
   function matches(row,input,markStale){
-    if(String(input.estimateId||'')!==row.estimateId)return fail(409,'cross_estimate','This approval belongs to a different estimate');
-    if(String(input.tier||'')!==row.tier)return fail(409,'stale_approval','The selected price tier changed after approval');
+    if(String(input.estimateId||'')!==row.estimateId)return failRow(409,'cross_estimate','This approval belongs to a different estimate',row);
+    if(String(input.tier||'')!==row.tier)return failRow(409,'stale_approval','The selected price tier changed after approval',row);
     if(String(input.revision||'')!==row.revision){
       if(markStale&&row.status==='approved')row.status='stale';
-      return fail(409,'stale_approval','The estimate changed after approval');
+      return failRow(409,'stale_approval','The estimate changed after approval',row);
     }
     if(Math.abs(r2(input.beforeTotal)-row.beforeTotal)>0.009){
       if(markStale&&row.status==='approved')row.status='stale';
-      return fail(409,'stale_approval','The selling total changed after approval');
+      return failRow(409,'stale_approval','The selling total changed after approval',row);
     }
     return null;
   }
@@ -122,11 +160,11 @@ function createStore(opts){
     input=input||{};
     const row=find(input.id);
     if(!row)return fail(404,'not_found','Approval request was not found');
-    if(row.status==='pending')return fail(409,'pending','A pending request does not reduce the customer price');
-    if(row.status==='rejected')return fail(409,'rejected','A rejected request does not reduce the customer price');
-    if(row.status==='stale')return fail(409,'stale_approval','This approval is stale');
-    if(row.status==='consumed')return fail(409,'replay','This approval was already applied');
-    if(row.status!=='approved')return fail(409,'conflict','This approval cannot be applied');
+    if(row.status==='pending')return failRow(409,'pending','A pending request does not reduce the customer price',row);
+    if(row.status==='rejected')return failRow(409,'rejected','A rejected request does not reduce the customer price',row);
+    if(row.status==='stale')return failRow(409,'stale_approval','This approval is stale',row);
+    if(row.status==='consumed')return failRow(409,'replay','This approval was already applied',row);
+    if(row.status!=='approved')return failRow(409,'conflict','This approval cannot be applied',row);
     const mismatch=matches(row,input,!!input.markStale);
     if(mismatch)return mismatch;
     return {ok:true,status:200,amount:row.amount,beforeTotal:row.beforeTotal,afterTotal:row.afterTotal,id:row.id,request:publicView(row)};
@@ -143,5 +181,5 @@ function createStore(opts){
   }
   return {request,decide,check,consume,get:id=>publicView(find(id)),ownerGet:id=>{const row=find(id);return row?Object.assign(publicView(row),{ownerNote:row.ownerNote}):null}};
 }
-return {createStore,revisionOf,publicView};
+return {createStore,revisionOf,publicView,mapRpcError};
 });
