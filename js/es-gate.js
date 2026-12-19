@@ -524,7 +524,11 @@ async function createShare(){
   dirty.add(j.id);await flush();
   if(dirty.has(j.id)){toast('Save the job first (see status).');return}
   try{
-    const rec=await serverQuote('record',j._serverId,null,{sanityContinue:!!gate.acked});
+    const contribution=!!(j.contributionMode&&j.contributionMode!=='standard');
+    if(contribution&&(!j.contributionConfirmed||rt.profile.role!=='owner')){toast('Owner confirmation required.');return;}
+    if(contribution&&!W.confirm('Issue this company contribution with the verified customer total?'))return;
+    const rec=await serverQuote('record',j._serverId,null,{sanityContinue:!!gate.acked,contributionConfirm:contribution});
+    if(contribution&&!rec.customer?.contribution){toast('Contribution not supported by the deployed quote service. Link not created.');return;}
     if(!rec.customer||!rec.customer.quoteReady){toast('Server says the quote is still Pending — link not created.');return}
     const days=Number(($('esShareDays')||{}).value)||30;
     const s=await cloud.createShare(j._serverId,days);
@@ -555,9 +559,35 @@ async function staffAction(id,action){
 }
 
 /* ------------------------------------------------------------------ jobs extra: reload + explicit offline import */
+function contributionReportHTML(){
+  if(!rt||rt.profile.role!=='owner')return '';
+  const rows=rt.contributionReport;
+  const sum=k=>(rows||[]).reduce((a,r)=>a+Number(r[k]||0),0);
+  const year=rt.contributionYear||Number(new Intl.DateTimeFormat('en-US',{year:'numeric',timeZone:'America/Chicago'}).format(new Date()));
+  return `<section class="card"><h3>Annual company contributions</h3>
+    <p class="method-note">Latest non-revoked issued estimate per job for the selected year. Waived selling price is not a tax deduction. Actual expenses are entered separately from estimated costs.</p>
+    <div class="inline-actions"><label>Year <input id="contributionYear" type="number" min="2000" max="2100" value="${year}"></label><button type="button" class="button secondary" id="esContributionReport">Load report</button></div>
+    ${rows?`<p><b>Standard value:</b> ${money(sum('standard_value'))} · <b>Contribution credits:</b> ${money(sum('contribution_credit'))} · <b>Customer total:</b> ${money(sum('customer_total'))} · <b>Recorded expenses:</b> ${money(sum('actual_expenses'))} (${rows.filter(r=>r.actual_expenses!=null).length}/${rows.length} jobs)</p>
+    <div class="table-wrap"><table><thead><tr><th>Estimate</th><th>Category</th><th>Credit</th><th>Customer total</th><th>Est. cost</th><th>Actual expenses</th></tr></thead><tbody>
+    ${rows.map(r=>`<tr><td>${esc(r.document_number)}<small>${esc(r.contribution_type)}</small></td><td>${esc(r.category||'other')}</td><td>${money(r.contribution_credit)}</td><td>${money(r.customer_total)}</td><td>${money(r.estimated_internal_cost)}</td><td>${r.actual_expenses==null?'Not entered':money(r.actual_expenses)} <button class="quiet" data-contribution-expense="${esc(r.quote_id)}">Edit</button></td></tr>`).join('')||'<tr><td colspan="6">No issued contributions for this year.</td></tr>'}</tbody></table></div>`:''}</section>`;
+}
+async function loadContributionReport(){
+  const year=Number(($('contributionYear')||{}).value||rt.contributionYear||new Date().getFullYear());
+  if(!Number.isInteger(year)||year<2000||year>2100){toast('Enter a valid reporting year.');return;}
+  try{rt.contributionReport=await cloud.contributionReport(year);rt.contributionYear=year;G().render()}catch(e){toast('Report unavailable: '+e.message)}
+}
+async function editContributionExpense(id){
+  if(rt.profile.role!=='owner')return;
+  const row=(rt.contributionReport||[]).find(r=>r.quote_id===id);if(!row)return;
+  const raw=W.prompt('Enter total actual expenses for this estimate (materials, payroll, rentals and other costs).',row.actual_expenses??'');
+  if(raw===null)return;
+  const amount=Number(raw);
+  if(!raw.trim()||!Number.isFinite(amount)||amount<0){toast('Enter a valid nonnegative dollar amount.');return;}
+  try{await cloud.saveContributionExpenses(id,amount);await loadContributionReport()}catch(e){toast(e.message)}
+}
 function jobsExtraHTML(){
   const scan=rt.localScan;
-  return `<section class="card es-jobs-extra"><div class="inline-actions"><span class="cloud-badge on">SERVER · ${esc(rt.syncStatus)}</span><button type="button" class="quiet" id="esReloadJobs">Reload from server</button><button type="button" class="quiet" id="esScanLocal">Find offline jobs on this device</button></div>
+  return contributionReportHTML()+`<section class="card es-jobs-extra"><div class="inline-actions"><span class="cloud-badge on">SERVER · ${esc(rt.syncStatus)}</span><button type="button" class="quiet" id="esReloadJobs">Reload from server</button><button type="button" class="quiet" id="esScanLocal">Find offline jobs on this device</button></div>
   ${scan?(scan.length?`<div class="es-import"><p class="method-note">Offline/demo jobs found in this browser. Nothing is uploaded until you tick jobs and press <b>Import selected</b>. Local copies are never deleted. Prices are recalculated with the server price book.</p>
   ${scan.map((s,i)=>`<label class="check es-import-row"><input type="checkbox" data-import-index="${i}"> ${esc(s.label)} <small>${esc(s.source)}</small></label>`).join('')}
   <button type="button" class="button secondary" id="esImportLocal">Import selected</button></div>`:'<p class="method-note">No offline jobs found in this browser.</p>'):''}</section>
@@ -619,6 +649,7 @@ function onClick(t){
   if(t.id==='fuReload'){loadFollowups();return true}
   if(t.dataset.approveId){decideFromInbox(t.dataset.approveId,t.dataset.estimateId,'approve');return true}
   if(t.dataset.rejectId){decideFromInbox(t.dataset.rejectId,t.dataset.estimateId,'reject');return true}
+  if(t.dataset.contributionExpense){editContributionExpense(t.dataset.contributionExpense);return true}
   if(t.dataset.revokeShare){revoke(t.dataset.revokeShare);return true}
   if(t.dataset.staffId){staffAction(t.dataset.staffId,t.dataset.staffAction);return true}
   switch(t.id){
@@ -628,6 +659,7 @@ function onClick(t){
     case 'esCreateShare':createShare();return true;
     case 'esListShares':{const j=G().activeJob();if(j._serverId)cloud.listShares(j._serverId).then(s=>{rt.shares[j._serverId]=s;G().render()}).catch(e=>toast(e.message));return true}
     case 'esCopyShare':{const i=$('esShareUrl');if(i){i.select();try{W.navigator.clipboard.writeText(i.value);toast('Link copied.')}catch{D.execCommand('copy')}}return true}
+    case 'esContributionReport':loadContributionReport();return true;
     case 'esReloadJobs':reloadJobs().catch(e=>toast(e.message));return true;
     case 'esScanLocal':scanLocal();return true;
     case 'esImportLocal':importLocal();return true;

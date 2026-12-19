@@ -187,3 +187,11 @@ table.doc-options,
   .job-card-open b{font-size:16px}
   .job-card-actions .quiet,.job-card-actions .button{flex:1;min-height:44px}
 }
+
+/* Contribution estimate uses the same customer-safe renderer as shared links. */
+.contribution-document .est-head{display:flex;justify-content:space-between;flex-wrap:wrap;gap:16px;border-bottom:2px solid #163d37;padding-bottom:12px}
+.contribution-document .est-brand{font-size:20px;font-weight:800}.contribution-document .est-contact,.contribution-document .est-foot{font-size:12px}
+.contribution-document .est-table,.contribution-document .est-totals{width:100%;border-collapse:collapse}
+.contribution-document th,.contribution-document td{padding:8px;border-bottom:1px solid #ddd;text-align:left}
+.contribution-document .num{text-align:right;white-space:nowrap}.contribution-document .grand td{font-weight:800;border-top:2px solid #163d37}
+.contribution-document .est-pre{white-space:pre-wrap}.contribution-document .est-foot{margin-top:20px}

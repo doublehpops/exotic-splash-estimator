@@ -143,6 +143,13 @@ function create(client,opts){
       if(!r.data||r.data.ok!==true)throw new CloudError('error',(r.data&&r.data.error)||'Quote failed');
       return r.data;
     },
+    async contributionReport(year){
+      const rows=unwrap(await client.rpc('owner_contribution_report',{p_year:year}))||[];
+      const expenses=unwrap(await client.from('company_contribution_expenses').select('quote_id,actual_expenses'))||[];
+      const byId=new Map(expenses.map(x=>[x.quote_id,x.actual_expenses]));
+      return rows.map(r=>({...r,actual_expenses:byId.get(r.quote_id)??null}));
+    },
+    async saveContributionExpenses(quoteId,amount){return unwrap(await client.rpc('owner_set_contribution_expenses',{p_quote_id:quoteId,p_actual_expenses:amount}))},
     /* ---------- customer shares ---------- */
     async createShare(jobId,days){const d=unwrap(await client.rpc('create_estimate_share',{p_job_id:jobId,p_valid_days:days||30}));return Array.isArray(d)?d[0]:d},
     async listShares(jobId){return unwrap(await client.rpc('list_estimate_shares',{p_job_id:jobId}))||[]},

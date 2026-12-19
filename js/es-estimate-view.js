@@ -39,7 +39,8 @@ function render(payload,acceptance){
   const ready=!!e.quoteReady;
   const docName=d.type==='invoice'?'Invoice':'Estimate';
   const multi=(e.sections||[]).length>1;
-  const rows=multi?projectPriceRows(e.sections):(e.project&&e.project.catalog?lineRows(e.catalogStarting)+lineRows(e.catalogAdjustments):lineRows(e.lines));
+  const contribution=e.contribution;
+  const rows=contribution?lineRows(e.lines):multi?projectPriceRows(e.sections):(e.project&&e.project.catalog?lineRows(e.catalogStarting)+lineRows(e.catalogAdjustments):lineRows(e.lines));
   const scope=(e.scope||[]).map(a=>`<li><b>${esc(a.name)}</b> — ${num(a.sqft)} sq ft · ${esc(a.description)}${a.color?' · color: '+esc(a.color):''}${a.flakeBlend?' · flake: '+esc(a.flakeBlend):''}${a.moisture?' · moisture-control primer':''}</li>`).join('');
   const projects=(e.sections||[]).length>1?(e.sections||[]).map(s=>`<li><b>${esc(s.label||'Project')}</b> — ${esc(s.address||'')} — ${s.quoteReady===false?'Pending':cash(s.subtotal)}</li>`).join(''):'';
   const pays=(sel.payments||[]).map(p=>`<tr><td>${esc(p.label)} (${num(p.pct)}%)</td><td class="num">${cash(p.amount)}</td></tr>`).join('');
@@ -56,6 +57,7 @@ function render(payload,acceptance){
   <table class="est-table"><thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Amount</th></tr></thead><tbody>${rows||'<tr><td colspan="3">See total</td></tr>'}</tbody></table>
   <table class="est-totals"><tbody>
     ${t.minimum?`<tr><td>${esc(t.minimumLabel||'Minimum job adjustment')}</td><td class="num">${cash(t.minimum)}</td></tr>`:''}
+    ${contribution?`<tr><td>${esc(contribution.label)} — company contribution</td><td class="num">−${cash(contribution.credit)}</td></tr>`:''}
     ${t.discount?`<tr><td>Approved adjustment</td><td class="num">−${cash(t.discount)}</td></tr>`:''}
     <tr><td>Subtotal</td><td class="num">${ready?cash(t.subtotal):'Pending'}</td></tr>
     ${t.salesTax?`<tr><td>Sales tax (${num(t.taxPct,2)}%)</td><td class="num">${cash(t.salesTax)}</td></tr>`:''}
@@ -67,7 +69,7 @@ function render(payload,acceptance){
   ${e.terms?`<h2>Terms</h2><p class="est-pre">${esc(e.terms)}</p>`:''}
   ${e.jobNotes?`<h2>Notes &amp; exclusions</h2><p class="est-pre">${esc(e.jobNotes)}</p>`:''}
   ${e.priceNotes?`<p class="est-note">${esc(e.priceNotes)}</p>`:''}
-  ${acceptanceHTML(docName,ready,acceptance)}
+  ${(!contribution||payload.issued_at)?acceptanceHTML(docName,ready,acceptance):''}
   <footer class="est-foot">Read-only ${docName.toLowerCase()} shared by ${esc(b.name||'Exotic Splash')}${payload.issued_at?' on '+fmtDate(payload.issued_at):''}${payload.expires_at?' · link valid until '+fmtDate(payload.expires_at):''}. Contact us to accept or ask questions.</footer>
   </section>`;
 }
