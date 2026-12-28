@@ -1825,11 +1825,14 @@ function internalView(){const owner=isOwner();return heading('PRIVATE',owner?'In
 
 function docOptionsHTML(x){
   return `<div class="doc-terms"><h4>Pricing & payment options</h4><p>Alternative options, not combined charges. Property add-in is the same under every option. Travel and equipment stay in internal overhead — not separate customer lines.</p></div>`
-    +tableHTML(['Option','Finish','Full total','Compared with regular / payments'],Object.values(x.choices).map(c=>{
+    +tableHTML(['Option',x.multi?'Projects':'Finish','Full total','Compared with regular / payments'],Object.values(x.choices).map(c=>{
       const b=c.breakdown||{};
-      const extraBits=(b.extras||[]).map(e=>escape(e.label)+' '+cash(e.amount)).join('<br/>');
+      // Combined quotes carry project subtotals, not one per-square-foot finish rate.
+      const projectBits=x.multi?(b.extras||[]).map(e=>escape(e.label)+': '+cash(e.amount)).join('<br/>'):'';
+      const finishBits=x.multi?projectBits:`${cash(b.finishRate)} / sq ft × ${num(b.finishQty)} = ${cash(b.finishAmount)}`;
+      const extraBits=x.multi?'':(b.extras||[]).map(e=>escape(e.label)+' '+cash(e.amount)).join('<br/>');
       const pays=(c.payments||[]).map(p=>cash(p.amount)+' '+escape(p.label)).join('<br/>');
-      return `<tr class="${x.selected.key===c.key?'selected':''}"><td><b>${escape(c.label)}</b>${x.selected.key===c.key?'<small>Selected</small>':''}</td><td class="num">${cash(b.finishRate)} / sq ft × ${num(b.finishQty)} = ${cash(b.finishAmount)}</td><td class="num">${cash(c.total)}</td><td class="num">${c.key==='regular'?'Full total used as the comparison':cash(c.savings)+' below the regular full total ('+num(c.savingsPct)+'% of that total)'}${extraBits?'<small>'+extraBits+'</small>':''}${pays?'<small>'+pays+'</small>':''}</td></tr>`;
+      return `<tr class="${x.selected.key===c.key?'selected':''}"><td><b>${escape(c.label)}</b>${x.selected.key===c.key?'<small>Selected</small>':''}</td><td class="num">${finishBits}</td><td class="num">${cash(c.total)}</td><td class="num">${c.key==='regular'?'Full total used as the comparison':cash(c.savings)+' below the regular full total ('+num(c.savingsPct)+'% of that total)'}${extraBits?'<small>'+extraBits+'</small>':''}${pays?'<small>'+pays+'</small>':''}</td></tr>`;
     })).replace('<table>','<table class="doc-options">');
 }
 function jobSelectionFlags(j){
