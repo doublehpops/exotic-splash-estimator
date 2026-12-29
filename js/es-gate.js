@@ -175,6 +175,20 @@ function decorateShell(){
   if(!D.querySelector('#nav [data-view="followups"]')){const b=D.createElement('button');b.dataset.view='followups';b.innerHTML='✉ <span>Follow-ups</span>';$('nav').appendChild(b)}
   if(owner&&!D.querySelector('#nav [data-view="staff"]')){const b=D.createElement('button');b.dataset.view='staff';b.innerHTML='👥 <span>Staff access</span>';$('nav').appendChild(b)}
   $('footMode').textContent='v7 · signed in · server-verified pricing';
+  // New operations permissions are independent of the legacy owner/employee pricing role.
+  // The database checks the permission again on every production request.
+  if(cloud.client&&typeof cloud.client.rpc==='function'){
+    const profileId=p.id;
+    cloud.client.rpc('production_role').then(({data:role,error})=>{
+      if(error||!rt||rt.profile.id!==profileId||!['admin','owner','manager'].includes(role))return;
+      rt.productionRole=role;
+      $('sideNote').innerHTML=`Signed in as <b>${esc(p.email)}</b> (${esc(role)}).<br/>Role and prices are enforced by the server.`;
+      if(!D.getElementById('esProductionData')){
+        const b=D.createElement('button');b.id='esProductionData';b.type='button';b.innerHTML='◷ <span>Job Data Center</span>';$('nav').appendChild(b);
+      }
+    }).catch(()=>{}); // A missing module must never block the estimator.
+  }
+
 }
 async function doSignOut(){
   if(dirty.size||inflight){if(!W.confirm('Some changes have not reached the server yet. They stay queued on this device for your next sign-in. Sign out anyway?'))return}
@@ -622,6 +636,14 @@ function onClick(t){
   if(t.dataset.revokeShare){revoke(t.dataset.revokeShare);return true}
   if(t.dataset.staffId){staffAction(t.dataset.staffId,t.dataset.staffAction);return true}
   switch(t.id){
+    case 'esProductionData':{
+      if(!['admin','owner','manager'].includes(rt.productionRole))return true;
+      if(dirty.size)writeOutbox();
+      if((dirty.size||inflight)&&!W.confirm('Some estimate changes are still syncing. Open the Data Center now? Queued changes will sync next time you open the estimator.'))return true;
+      const job=G().activeJob();
+      W.location.assign('data.html'+(job&&job._serverId?'?job='+encodeURIComponent(job._serverId):''));
+      return true;
+    }
     case 'esSavePriceBook':savePriceBook();return true;
     case 'esReloadPriceBook':reloadPriceBook().catch(e=>toast(e.message));return true;
     case 'esShowAudit':cloud.priceAudit(50).then(a=>{rt.audit=a;G().render()}).catch(e=>toast(e.message));return true;
