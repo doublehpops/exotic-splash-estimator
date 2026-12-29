@@ -1,0 +1,35 @@
+.production-page [hidden]{display:none!important}
+.production-page{min-height:100vh;background:#f4f5f0}
+.pd-header{display:flex;align-items:center;justify-content:space-between;gap:16px;background:#fdfdfa;border-bottom:1px solid var(--line);padding:18px max(18px,calc((100% - 1220px)/2));position:sticky;top:0;z-index:10}
+.pd-head-actions,.pd-inline,.pd-intro,.pd-card-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.pd-main{max-width:1264px;padding:30px 22px 55px;margin:auto}
+.pd-intro{margin-bottom:20px;align-items:flex-start}.pd-intro p{margin:0}
+.pd-gate{max-width:600px;margin:28px auto}
+.pd-tabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:8px;margin:12px 0}
+.pd-tabs button{flex:0 0 auto;padding:12px 16px;background:white;border-radius:8px;border:1px solid var(--line);color:var(--muted);font-weight:650}
+.pd-tabs button[aria-current=page]{color:white;background:var(--green);border-color:var(--green)}
+.pd-jobbar{padding:16px 20px;display:flex;align-items:center;gap:20px;margin:8px 0 18px}
+.pd-jobbar .field{flex:1;max-width:660px}.pd-job-hint{font-size:12px;color:var(--muted)}
+.pd-stack{display:grid;gap:18px}
+.pd-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}.pd-grid .card{height:100%}
+.pd-form{display:grid;gap:15px}.pd-form .fields{margin-bottom:0}
+.pd-role-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.pd-role-grid small{min-height:30px}
+.pd-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:0 0 18px}
+.pd-metrics .metric{margin:0}.pd-metrics .metric strong{font-size:23px}
+.pd-status{display:inline-block;border-radius:999px;padding:4px 9px;background:#edf2e9;color:#36594a;font-size:11px;font-weight:700;text-transform:capitalize}
+.pd-status.running{background:#dceb9c;color:#163d37}.pd-status.paused{background:#f8e7d6;color:#875120}
+.pd-list{display:grid;gap:12px}
+.pd-record{background:#fdfdfb;border:1px solid var(--line);padding:15px;border-radius:9px}.pd-record h3{margin:5px 0}.pd-record p{font-size:12px;margin:4px 0 10px}
+.pd-clock{font:750 30px Manrope,Arial,sans-serif;font-variant-numeric:tabular-nums;color:var(--green);letter-spacing:-1px;margin:12px 0}
+.pd-record .fields{margin:14px 0}
+.pd-checklist{display:grid;gap:8px}
+.pd-check{display:flex;gap:12px;align-items:flex-start;padding:12px 10px;border-bottom:1px solid var(--line);font-size:13px;color:var(--ink);font-weight:500;line-height:1.45;cursor:pointer}
+.pd-check input{width:22px;height:22px;flex:none;accent-color:var(--green);margin:0}.pd-check small{display:block;color:var(--muted);margin-top:4px;font-size:11px}
+.pd-check:has(input:checked){background:#f2f6ec;border-radius:7px}
+.pd-checkgroup{margin:16px 0 0}.pd-checkgroup summary{padding:16px}.pd-checkgroup>.detail-body{padding:0 16px 12px}
+.pd-progress{height:8px;border-radius:8px;background:var(--soft);margin:12px 0 4px;overflow:hidden}.pd-progress span{display:block;height:100%;background:#65846a;transition:width .2s}
+.pd-table{overflow-x:auto}.pd-table table{display:table!important;min-width:670px;white-space:normal}.pd-table th,.pd-table td{vertical-align:top}
+.pd-muted{color:var(--muted);font-size:12px}.pd-footer{display:flex;justify-content:space-between;gap:16px;padding:20px max(18px,calc((100% - 1220px)/2));font-size:10px;color:var(--muted);border-top:1px solid var(--line)}
+.pd-section-title{margin:0 0 12px}.pd-warn{color:#875120}.pd-plan-text{max-width:100%}.pd-admin-note{margin-bottom:12px}
+button:disabled,input:disabled,select:disabled,textarea:disabled{opacity:.6;cursor:not-allowed}
+@media(max-width:700px){.pd-header{padding:12px 14px;position:static}.pd-header .brand{justify-content:flex-start}.pd-header .brand small{font-size:7px}.pd-head-actions .quiet{padding:7px;font-size:11px}.pd-main{padding:20px 14px 40px}.pd-grid,.pd-role-grid{grid-template-columns:1fr}.pd-role-grid small{min-height:0}.pd-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.pd-metrics .metric strong{font-size:20px}.pd-jobbar{display:block}.pd-job-hint{display:block;margin-top:8px}.pd-tabs button{padding:10px 12px}.pd-footer{padding:14px;flex-direction:column;gap:6px}.pd-card-heading{align-items:flex-start}.pd-record .button{min-height:42px}.pd-plan-text{font-size:16px}.pd-check{padding:13px 5px}.pd-checkgroup summary{padding:14px}.pd-checkgroup>.detail-body{padding:0 12px 8px}}

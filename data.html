@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#163d37">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,nofollow">
+<title>Exotic Splash | Job Performance &amp; Data Center</title>
+<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/production.css">
+</head>
+<body class="production-page">
+<header class="pd-header">
+  <a class="brand" href="index.html"><span class="brand-mark">es<span>↗</span></span><span>EXOTIC SPLASH<small>JOB DATA CENTER</small></span></a>
+  <div class="pd-head-actions"><a class="quiet" href="index.html">← Estimator</a><button class="quiet" id="pdSignOut" hidden>Sign out</button></div>
+</header>
+<main class="pd-main" id="pdMain">
+  <div id="pdGate" class="card pd-gate" role="status">Checking staff access…</div>
+  <div id="pdApp" hidden>
+    <div class="pd-intro"><div><span class="eyebrow">EXOTIC SPLASH OPERATIONS</span><h1>Job Performance &amp; Data Center</h1><p id="pdRole"></p></div><button class="button secondary" id="pdRefresh">↻ Refresh data</button></div>
+    <div id="pdNotice" class="notice" role="status" aria-live="polite" hidden></div>
+    <div class="pd-tabs" role="navigation" aria-label="Data center sections">
+      <button type="button" data-tab="site" aria-current="page">On-site checklist</button>
+      <button type="button" data-tab="timers">Work timers</button>
+      <button type="button" data-tab="reports">Performance reports</button>
+      <button type="button" data-tab="admin" id="pdAdminTab" hidden>Login activity &amp; access</button>
+    </div>
+    <div id="pdJobBar" class="card pd-jobbar">
+      <label class="field">Current job<select id="pdJob" aria-label="Choose current job"></select></label>
+      <span class="pd-job-hint" id="pdJobHint"></span>
+    </div>
+    <section id="pdContent" aria-label="Current data center section"></section>
+  </div>
+</main>
+<footer class="pd-footer">EXOTIC SPLASH EPOXY LLC <span>Private staff workspace · server-synced</span></footer>
+<script src="public-config.js"></script>
+<script src="vendor/supabase-js-2.119.0.umd.js" integrity="sha384-uteMfOloLDGt042uDz+xHGF3ym63/WQ6rFq7murQRG8Ih7QrXGEGNtWd8688sb4O"></script>
+<script src="js/es-config.js"></script>
+<script src="js/production-core.js"></script>
+<script src="js/production-data.js"></script>
+</body>
+</html>
