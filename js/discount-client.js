@@ -17,11 +17,11 @@ async function requestDiscount(transport,input){
   try{
     res=await transport({mode:'discount-request',job_id:input.serverId,job_data:input.jobData,amount:input.amount,percent:input.percent,reason:input.reason});
   }catch(e){
-    return fail('bad_request',(e&&e.message)||'The approval request failed. The price was not changed.');
+    return fail((e&&e.code)||'bad_request',(e&&e.message)||'The approval request failed. The price was not changed.');
   }
   const id=res&&res.request&&res.request.id;
-  if(!res||res.ok!==true||!isServerApprovalId(id))return fail('invalid_approval_id','The server did not return an approval record. The price was not changed.');
-  return {ok:true,id,status:res.request.status||'pending',tier:res.tier||res.request.tier||null,beforeTotal:res.beforeTotal,request:res.request};
+  if(!res||res.ok!==true||!isServerApprovalId(id))return fail((res&&res.code)||'invalid_approval_id',(res&&res.error)||'The server did not return an approval record. The price was not changed.');
+  return {ok:true,id,status:res.request.status||'pending',tier:res.tier||res.request.tier||null,beforeTotal:res.beforeTotal,reused:!!(res.reused||(res.request&&res.request.reused)),request:res.request};
 }
 async function decideDiscount(transport,input){
   input=input||{};
@@ -31,7 +31,7 @@ async function decideDiscount(transport,input){
   try{
     res=await transport({mode:'discount-decide',job_id:input.serverId,id:input.id,decision:input.decision,estimateId:input.serverId});
   }catch(e){
-    return fail('bad_request',(e&&e.message)||'The decision failed. The price was not changed.');
+    return fail((e&&e.code)||'bad_request',(e&&e.message)||'The decision failed. The price was not changed.');
   }
   if(!res||res.ok!==true||!res.request)return fail((res&&res.code)||'bad_request',(res&&res.error)||'The decision failed. The price was not changed.');
   return {ok:true,id:input.id,status:res.request.status,request:res.request};

@@ -377,8 +377,8 @@ async function handleQuoteRequest(body,deps,E){
             const consumed=await store.consume({id:profile.id,role:profile.role},{id:approvalId,estimateId,revision,tier,beforeTotal:checked.beforeTotal});
             if(!consumed.ok)return{status:consumed.status,body:{ok:false,code:consumed.code,error:consumed.error}};
           }
-          discountGate={applied:true,status:'approved',amount:checked.amount,beforeTotal:checked.beforeTotal,afterTotal:r2(x.total)};
-        }else discountGate={applied:false,status:checked.code,code:checked.code,error:checked.error};
+          discountGate={applied:true,status:'approved',amount:checked.amount,beforeTotal:checked.beforeTotal,afterTotal:r2(x.total),tier:(checked.request&&checked.request.tier)||tier};
+        }else discountGate={applied:false,status:checked.code,code:checked.code,error:checked.error,tier:checked.tier||(checked.request&&checked.request.tier)||null,amount:checked.amount||(checked.request&&checked.request.amount)||null};
       }
     }else if(enforce&&clientDiscount>0){
       discountGate={applied:false,status:'not_approved',code:'discount_not_approved',error:'An extra discount needs owner approval for this estimate revision and tier'};
@@ -388,6 +388,8 @@ async function handleQuoteRequest(body,deps,E){
     }
     const staff=staffSnapshotSafe(E,job,x,settings);
     staff.discountStatus=discountGate.status;
+    if(discountGate.tier)staff.discountTier=discountGate.tier;
+    if(discountGate.amount!=null)staff.discountAmount=discountGate.amount;
     const out={ok:true,mode,role:profile.role,coreVersion:CORE_VERSION,priceBookVersion:pb.version,jobVersion:stored?stored.version:null,staff,discountStatus:discountGate.status};
     if(mode==='preview'&&!owner&&n(job.discount)>staff.cap+0.005&&(job.priceOption||'regular')==='regular')
       out.discountOverCap=true;

@@ -68,12 +68,18 @@ function loose(client: unknown): LooseClient {
 }
 
 function rpcFail(error: { message?: string; code?: string }) {
+  const mapped = g.EsDiscountApproval && typeof g.EsDiscountApproval.mapRpcError === "function"
+    ? g.EsDiscountApproval.mapRpcError(error)
+    : null;
+  if (mapped) return mapped;
   const msg = error?.message || "Request failed";
   const code = error?.code || "";
   if (code === "42501") return { ok: false, status: 403, code: "forbidden", error: msg };
   if (code === "22023") return { ok: false, status: 400, code: "invalid_reduction", error: msg };
   if (code === "P0002") return { ok: false, status: 404, code: "not_found", error: msg };
-  if (code === "40001") {
+  // 40001 is mapped only as a fallback for an older RPC deployment. New discount
+  // functions return structured {ok:false} and must not raise serialization_failure.
+  if (code === "40001" || code === "P0001" || code === "PT409") {
     let name = "conflict";
     if (/different estimate/i.test(msg)) name = "cross_estimate";
     else if (/already applied/i.test(msg)) name = "replay";
@@ -83,7 +89,23 @@ function rpcFail(error: { message?: string; code?: string }) {
     else if (/rejected/i.test(msg)) name = "rejected";
     return { ok: false, status: 409, code: name, error: msg };
   }
+  if (/pending request does not reduce/i.test(msg)) return { ok: false, status: 409, code: "pending", error: msg };
+  if (/rejected request does not reduce/i.test(msg)) return { ok: false, status: 409, code: "rejected", error: msg };
   return { ok: false, status: 400, code: "bad_request", error: msg };
+}
+
+function rpcDataFail(data: Record<string, unknown> | null) {
+  if (!data || data.ok !== false) return null;
+  return {
+    ok: false,
+    status: 409,
+    code: String(data.code || ""),
+    error: String(data.error || ""),
+    id: data.id,
+    tier: data.tier,
+    amount: data.amount,
+    request: data,
+  };
 }
 
 function discountStore(userClient: LooseClient) {
@@ -99,6 +121,8 @@ function discountStore(userClient: LooseClient) {
         p_reason: input.reason,
       });
       if (error) return rpcFail(error);
+      const failed = rpcDataFail(data);
+      if (failed) return failed;
       return { ok: true, status: 200, request: data };
     },
     async decide(_actor: unknown, input: Record<string, unknown>) {
@@ -110,6 +134,8 @@ function discountStore(userClient: LooseClient) {
         p_owner_note: input.ownerNote ?? null,
       });
       if (error) return rpcFail(error);
+      const failed = rpcDataFail(data);
+      if (failed) return failed;
       return { ok: true, status: 200, request: data };
     },
     async check(input: Record<string, unknown>) {
@@ -123,8 +149,9 @@ function discountStore(userClient: LooseClient) {
         p_mark_stale: input.markStale === true,
       });
       if (error) return rpcFail(error);
-      if (data && data.ok === false) return { ok: false, status: 409, code: String(data.code || ""), error: String(data.error || "") };
-      return { ok: true, status: 200, amount: data?.amount, beforeTotal: data?.beforeTotal, afterTotal: data?.afterTotal, id: data?.id, request: data };
+      const failed = rpcDataFail(data);
+      if (failed) return failed;
+      return { ok: true, status: 200, amount: data?.amount, beforeTotal: data?.beforeTotal, afterTotal: data?.afterTotal, id: data?.id, tier: data?.tier, request: data };
     },
     async consume(_actor: unknown, input: Record<string, unknown>) {
       const { data, error } = await userClient.rpc("bind_extra_discount", {
@@ -137,7 +164,8 @@ function discountStore(userClient: LooseClient) {
         p_mark_stale: true,
       });
       if (error) return rpcFail(error);
-      if (data && data.ok === false) return { ok: false, status: 409, code: String(data.code || ""), error: String(data.error || "") };
+      const failed = rpcDataFail(data);
+      if (failed) return failed;
       return { ok: true, status: 200, amount: data?.amount, request: data };
     },
   };
