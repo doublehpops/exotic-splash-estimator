@@ -35,6 +35,7 @@ function renderJobPicker(){
  const jobs=state.dashboard?.jobs||[];
  $('pdJob').innerHTML=jobs.length?jobs.map(j=>'<option value="'+esc(j.id)+'" '+(j.id===state.job?'selected':'')+'>'+esc(jobName(j)+(j.status==='archived'?' (archived)':''))+'</option>').join(''):'<option>No saved jobs yet</option>';
  $('pdJob').disabled=jobs.length===0;
+ $('pdOpsLink').href='operations.html'+(state.job?'?job='+encodeURIComponent(state.job):'');
  const j=jobRecord();$('pdJobHint').textContent=j?(j.status==='archived'?'Archived · view previous records only':'Work records are saved to this job.'):'Create and save a job in the estimator before timing or checking in.';
 }
 async function loadSite(){

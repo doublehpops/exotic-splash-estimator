@@ -186,6 +186,9 @@ function decorateShell(){
       if(!D.getElementById('esProductionData')){
         const b=D.createElement('button');b.id='esProductionData';b.type='button';b.innerHTML='◷ <span>Job Data Center</span>';$('nav').appendChild(b);
       }
+      if(!D.getElementById('esBusinessOps')){
+        const b=D.createElement('button');b.id='esBusinessOps';b.type='button';b.innerHTML='▤ <span>Business Operations</span>';$('nav').appendChild(b);
+      }
     }).catch(()=>{}); // A missing module must never block the estimator.
   }
 
@@ -636,12 +639,15 @@ function onClick(t){
   if(t.dataset.revokeShare){revoke(t.dataset.revokeShare);return true}
   if(t.dataset.staffId){staffAction(t.dataset.staffId,t.dataset.staffAction);return true}
   switch(t.id){
+    case 'esBusinessOps':
     case 'esProductionData':{
       if(!['admin','owner','manager'].includes(rt.productionRole))return true;
       if(dirty.size)writeOutbox();
-      if((dirty.size||inflight)&&!W.confirm('Some estimate changes are still syncing. Open the Data Center now? Queued changes will sync next time you open the estimator.'))return true;
+      if((dirty.size||inflight)&&!W.confirm('Some estimate changes are still syncing. Open the operations workspace now? Queued changes will sync next time you open the estimator.'))return true;
       const job=G().activeJob();
-      W.location.assign('data.html'+(job&&job._serverId?'?job='+encodeURIComponent(job._serverId):''));
+      const query=job&&job._serverId?'?job='+encodeURIComponent(job._serverId):'';
+      if(t.id==='esBusinessOps')W.location.assign('operations.html'+query);
+      else W.location.assign('data.html'+query);
       return true;
     }
     case 'esSavePriceBook':savePriceBook();return true;
